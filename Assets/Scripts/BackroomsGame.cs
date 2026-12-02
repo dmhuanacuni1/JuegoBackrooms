@@ -43,6 +43,9 @@ public class BackroomsGame : MonoBehaviour
     public float FinMensaje { get; private set; }
 
     private Transform camara;
+    private Transform persecucion;
+    public float DistanciaRestante => Jugador == null || Generador == null ? 0 : Mathf.Max(0,Generador.PuntoSalida.z-Jugador.transform.position.z);
+    public string Objetivo => new string[] {"Explora y encuentra la salida", "Cruza las piscinas y encuentra la salida", "Sigue los pulsos sonoros con Q", "Evita al Partygoer y escapa", "CORRE. No dejes que la horda te alcance"}[CampanaBackrooms.Indice];
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Registrar()
@@ -74,6 +77,12 @@ public class BackroomsGame : MonoBehaviour
 
     void Start()
     {
+        int nivel = CampanaBackrooms.Indice;
+        cintasNecesarias = CampanaBackrooms.Cintas[nivel];
+        fusiblesNecesarios = CampanaBackrooms.Fusibles[nivel];
+        pasosGeneracion = CampanaBackrooms.Pasos[nivel];
+        radioMapa = 7 + nivel;
+        crearEnemigo = nivel == 3;
         PrepararJugador();
         PrepararEntorno();
 
@@ -84,7 +93,7 @@ public class BackroomsGame : MonoBehaviour
         GameObject vistaPrevia = GameObject.Find("__NivelEditado");
         bool usarVistaPrevia = false;
 
-        if (vistaPrevia != null && Generador != null)
+        if (vistaPrevia != null && Generador != null && nivel == 0 && cintasNecesarias > 0)
         {
             // El nivel fue generado y guardado desde el menu Herramientas:
             // se respeta tal cual lo haya modelado el usuario.
@@ -98,7 +107,7 @@ public class BackroomsGame : MonoBehaviour
             // Vista previa incompleta (sin datos de rejilla): se oculta para
             // no dejar dos niveles superpuestos y se genera uno nuevo.
             if (vistaPrevia != null) vistaPrevia.SetActive(false);
-            if (Generador == null) Generador = gameObject.AddComponent<GeneradorNivel>();
+            if (Generador == null || !Generador.gameObject.activeInHierarchy) Generador = gameObject.AddComponent<GeneradorNivel>();
             Generador.Generar(this);
         }
 
@@ -121,13 +130,17 @@ public class BackroomsGame : MonoBehaviour
             if (crearEnemigo) CrearEnemigo();
         }
 
+        if (nivel == 4) { persecucion = new GameObject("Horda").transform; persecucion.position = new Vector3(0,1,-18); for(int i=0;i<9;i++){ var e=GameObject.CreatePrimitive(PrimitiveType.Capsule); e.transform.SetParent(persecucion,false); e.transform.localPosition=new Vector3((i%3-1)*1.5f,0,-(i/3)*2); e.GetComponent<Renderer>().sharedMaterial=UtilidadesBackrooms.MatMonstruo; e.GetComponent<Collider>().enabled=false; } }
         HUDBackrooms hud = gameObject.AddComponent<HUDBackrooms>();
         hud.Iniciar(this);
 
         Jugador.OnPaso += AlPaso;
         Jugador.OnRuido += AlRuido;
 
-        MostrarMensaje("Recoge 5 cintas VHS y 3 fusibles. Despues abre la puerta de salida.", 7f);
+        MostrarMensaje(Objetivo, 7f);
+#if UNITY_EDITOR
+        MostrarMensaje(Objetivo + "   [Editor: teclas 1-5 cambian de nivel]", 7f);
+#endif
     }
 
     private void PrepararJugador()
@@ -219,10 +232,10 @@ public class BackroomsGame : MonoBehaviour
         RenderSettings.skybox = null;
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
-        RenderSettings.fogDensity = 0.055f;
-        RenderSettings.fogColor = new Color(0.15f, 0.16f, 0.11f);
+        RenderSettings.fogDensity = 0.035f + CampanaBackrooms.Indice * 0.006f;
+        RenderSettings.fogColor = CampanaBackrooms.Pared[CampanaBackrooms.Indice] * 0.24f;
         RenderSettings.ambientMode = AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.035f, 0.035f, 0.028f);
+        RenderSettings.ambientLight = CampanaBackrooms.Indice == 2 ? Color.black : CampanaBackrooms.Indice == 1 ? new Color(.3f,.4f,.45f) : new Color(0.035f, 0.035f, 0.028f);
 
         Camera cam = Camera.main;
         if (cam != null)
@@ -252,6 +265,8 @@ public class BackroomsGame : MonoBehaviour
         VolumeProfile perfil = Resources.Load<VolumeProfile>("Backrooms/PerfilBackrooms");
         if (perfil == null) perfil = CrearPerfilBackrooms();
         volumen.profile = perfil;
+        if (Application.isPlaying && volumen.profile.TryGet<ColorAdjustments>(out var ajuste))
+            ajuste.colorFilter.Override(Color.Lerp(Color.white, CampanaBackrooms.Luz[CampanaBackrooms.Indice], .18f));
     }
 
     /// <summary>Perfil URP guardable como asset por la herramienta de editor.</summary>
@@ -345,10 +360,10 @@ public class BackroomsGame : MonoBehaviour
         Vector3 spawn = gen.Celdas[gen.Salida].Centro + Vector3.up * 1.05f;
 
         GameObject sombra = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-        sombra.name = "LaSombra";
+        sombra.name = "Partygoer";
         if (raiz != null) sombra.transform.SetParent(raiz, true);
         sombra.transform.position = spawn;
-        sombra.GetComponent<Renderer>().sharedMaterial = UtilidadesBackrooms.MatMonstruo;
+        sombra.GetComponent<Renderer>().sharedMaterial = Application.isPlaying && CampanaBackrooms.Indice==3 ? UtilidadesBackrooms.CrearMaterial("Partygoer amarillo",new Color(1f,.76f,.12f)) : UtilidadesBackrooms.MatMonstruo;
         QuitarColisionador(sombra.GetComponent<CapsuleCollider>());
 
         CharacterController controlador = sombra.AddComponent<CharacterController>();
@@ -368,6 +383,10 @@ public class BackroomsGame : MonoBehaviour
         }
 
         Enemigo = sombra.AddComponent<EnemigoBackrooms>();
+        if (Application.isPlaying) {
+            Enemigo.velocidadPersecucion += CampanaBackrooms.Indice * .17f;
+            Enemigo.rangoAudicion += CampanaBackrooms.Indice * 1.2f;
+        }
         if (Application.isPlaying && Jugador != null) Enemigo.Iniciar(this, Jugador.transform);
     }
 
@@ -386,15 +405,27 @@ public class BackroomsGame : MonoBehaviour
 
     void Update()
     {
+#if UNITY_EDITOR
+        ProcesarAtajosEditor();
+#endif
         if (JuegoTerminado)
         {
             if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
                 Reiniciar();
+            if (Keyboard.current != null && Keyboard.current.enterKey.wasPressedThisFrame && Ganado && !CampanaBackrooms.Final)
+                SiguienteNivel();
+            if (Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame) VolverMenu();
             return;
         }
 
         if (Keyboard.current == null || camara == null) return;
         PromptActual = "";
+        if (CampanaBackrooms.Indice == 2 && Keyboard.current.qKey.wasPressedThisFrame) {
+            Vector3 destino=Generador.PuntoSalida; var ruta=Generador.Ruta(Generador.CeldaMasCercana(Jugador.transform.position),Generador.Salida);
+            foreach(var punto in ruta) if(Vector3.Distance(new Vector3(punto.x,0,punto.z),new Vector3(Jugador.transform.position.x,0,Jugador.transform.position.z))>3f){ destino=punto; break; }
+            Audio?.Paso(destino); Vector3 d=Jugador.transform.InverseTransformDirection(destino-Jugador.transform.position); MostrarMensaje(Mathf.Abs(d.x)>Mathf.Abs(d.z)?(d.x>0?"Eco: derecha":"Eco: izquierda"):(d.z>0?"Eco: adelante":"Eco: atras"),1.5f);
+        }
+        if(persecucion != null) { persecucion.position += Vector3.forward*4.2f*Time.deltaTime; if(Jugador.transform.position.z-persecucion.position.z<2f) Terminar(false); if(DistanciaRestante<2.5f) Terminar(true); }
 
         if (Physics.Raycast(camara.position, camara.forward, out RaycastHit impacto, 3.4f))
         {
@@ -423,6 +454,30 @@ public class BackroomsGame : MonoBehaviour
             Cursor.visible = false;
         }
     }
+
+#if UNITY_EDITOR
+    /// <summary>
+    /// Atajos solo para probar el proyecto dentro del Editor:
+    /// 1 = Lobby, 2 = Poolrooms, 3 = Luces Fuera, 4 = Fun, 5 = Corredor.
+    /// No existen en una build final.
+    /// </summary>
+    private void ProcesarAtajosEditor()
+    {
+        if (Keyboard.current == null) return;
+
+        int destino = -1;
+        if (Keyboard.current.digit1Key.wasPressedThisFrame || Keyboard.current.numpad1Key.wasPressedThisFrame) destino = 0;
+        else if (Keyboard.current.digit2Key.wasPressedThisFrame || Keyboard.current.numpad2Key.wasPressedThisFrame) destino = 1;
+        else if (Keyboard.current.digit3Key.wasPressedThisFrame || Keyboard.current.numpad3Key.wasPressedThisFrame) destino = 2;
+        else if (Keyboard.current.digit4Key.wasPressedThisFrame || Keyboard.current.numpad4Key.wasPressedThisFrame) destino = 3;
+        else if (Keyboard.current.digit5Key.wasPressedThisFrame || Keyboard.current.numpad5Key.wasPressedThisFrame) destino = 4;
+
+        if (destino < 0) return;
+
+        CampanaBackrooms.Nivel = Mathf.Clamp(destino, 0, CampanaBackrooms.Nombres.Length - 1);
+        SceneManager.LoadScene("NivelBackrooms");
+    }
+#endif
 
     private void AlPaso()
     {
@@ -490,6 +545,19 @@ public class BackroomsGame : MonoBehaviour
     {
         MensajeActual = mensaje;
         FinMensaje = Time.time + duracion;
+    }
+
+    public void SiguienteNivel()
+    {
+        if (!Ganado || CampanaBackrooms.Final) return;
+        CampanaBackrooms.Nivel++;
+        Reiniciar();
+    }
+
+    public void VolverMenu()
+    {
+        CampanaBackrooms.Nivel = 0;
+        SceneManager.LoadScene("MenuPrincipal");
     }
 
     private void Reiniciar()

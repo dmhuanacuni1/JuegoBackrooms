@@ -40,6 +40,8 @@ public class MovimientoBackrooms : MonoBehaviour
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
         AplicarPersonaje();
+        if(CampanaBackrooms.Final){ velocidadCaminar=4.5f; velocidadCorrer=Mathf.Max(7f,velocidadCorrer); consumoEstamina=8f; recuperacionEstamina=22f; }
+        if (linterna != null) { linterna.transform.localRotation = Quaternion.identity; linterna.transform.localPosition = Vector3.zero; }
         if (linterna != null) linterna.intensity = intensidadLinterna;
     }
 
@@ -72,6 +74,8 @@ public class MovimientoBackrooms : MonoBehaviour
 
     void Update()
     {
+        if (BackroomsGame.Instance != null && BackroomsGame.Instance.JuegoTerminado) return;
+        if (Cursor.lockState != CursorLockMode.Locked) return;
         if (Keyboard.current == null || Mouse.current == null) return;
 
         Vector2 deltaRaton = Mouse.current.delta.ReadValue();
@@ -105,6 +109,7 @@ public class MovimientoBackrooms : MonoBehaviour
 
         float velActual = quiereCorrer ? velocidadCorrer : velocidadCaminar;
 
+        if(CampanaBackrooms.Indice==1) velActual*=.68f;
         if (controller.isGrounded && velocidadVertical < 0)
             velocidadVertical = -2f;
         velocidadVertical += -9.81f * Time.deltaTime;
@@ -125,6 +130,7 @@ public class MovimientoBackrooms : MonoBehaviour
             }
         }
 
+        if (CampanaBackrooms.Indice==2) { if(linterna!=null) linterna.enabled=false; return; }
         if (linterna != null)
         {
             if (Keyboard.current.fKey.wasPressedThisFrame && bateriaMaxima > 0)
